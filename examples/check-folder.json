@@ -1,0 +1,47 @@
+{
+  "name": "Folderit — Check folder access",
+  "active": false,
+  "nodes": [
+    {
+      "id": "746387db-f908-4024-a1cc-49d5eef51fb8",
+      "name": "Run a read-only check",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [40, 260],
+      "parameters": {}
+    },
+    {
+      "id": "0ccfc336-4372-4568-92bf-dcc4689f1907",
+      "name": "Check folder access",
+      "type": "n8n-nodes-folderit.folderit",
+      "typeVersion": 1,
+      "position": [340, 260],
+      "parameters": {
+        "resource": "connection",
+        "operation": "checkFolder",
+        "authentication": "folderitOAuth2Api",
+        "accountUid": "",
+        "folderUid": ""
+      }
+    },
+    {
+      "id": "2f964045-3332-4c3f-af59-a6025adb7332",
+      "name": "Quick start",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-40, -40],
+      "parameters": {
+        "content": "## Read one document name in Folderit\n1. Open **Check folder access** and choose a credential. For a custom deployment select **Folderit Connection** first.\n2. Choose the account and a folder with a test document.\n3. Execute the workflow. Look for **fileName** and **fileUid**. If the folder is empty, the result tells you what to check.\n\nRequires **Connection → Check Folder** in 0.7.0 or later. No downloads or changes to Folderit.",
+        "width": 620,
+        "height": 244,
+        "color": 3
+      }
+    }
+  ],
+  "connections": {
+    "Run a read-only check": {
+      "main": [[{"node": "Check folder access", "type": "main", "index": 0}]]
+    }
+  },
+  "settings": {"executionOrder": "v1"}
+}
