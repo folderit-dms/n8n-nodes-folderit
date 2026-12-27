@@ -2,7 +2,7 @@
 
 Folderit document, folder, search, metadata, version and workflow operations, with polling triggers for n8n.
 
-**Release status:** [Version 0.5.1 is published on npm](https://www.npmjs.com/package/n8n-nodes-folderit/v/0.5.1) as of **4 November 2026**, with verified provenance and all 68 package files matching the native-tested build. The official n8n scanner rejects its deployment credential's old class/machine name, so this branch prepares **0.6.0**, an **unpublished, unverified candidate** with an explicit deployment-connection migration. n8n Cloud continues to offer verified **0.4.0**. Existing standard-cloud `folderitOAuth2Api` connections remain supported.
+[Version 0.6.0](https://www.npmjs.com/package/n8n-nodes-folderit/v/0.6.0) was published on npm on 16 December 2026. n8n confirmed approval on 18 December. Check the version available in your own instance before using a newer operation. The features below require **0.7.0**. Availability on n8n Cloud depends on separate verification and rollout.
 
 ## Get started
 
@@ -10,19 +10,49 @@ Read the [Folderit n8n setup guide](https://www.folderit.com/knowledge-base/conn
 
 - **n8n Cloud:** as an instance owner or admin, open a workflow, click **+**, search **Folderit**, select it under **More from the community**, and click **Install**. If it is hidden, enable **Verified community nodes** in your Cloud console's **Instance settings**. See [n8n's installation instructions](https://docs.n8n.io/integrations/community-nodes/installation/verified-install/).
 - **Self-hosted n8n:** open your n8n instance's **Settings → Community nodes → Install**, enter `n8n-nodes-folderit`, and install it, subject to your instance settings.
-- In a Folderit node, create a **Folderit OAuth2 API** credential using the client ID and secret supplied by your Folderit administrator. Select your account and destination folder. API access and permissions must be enabled for your Folderit account.
+- For a standard Folderit account, select your existing **Folderit OAuth2 API** connection or create one with the client ID and secret supplied by your administrator. For a public custom deployment use [Folderit Connection OAuth2 API](#deployment-connections). Keep credentials in n8n's credential store.
 
-A Creator Portal account is for publishing integrations. It is separate from the n8n Cloud instance where customers run workflows.
+### First successful read
+
+1. Import [Read one file](examples/first-read.json) through **⋯ → Import from File** or add **Manual Trigger** and connect **Folderit**. Choose your credential and account. You do not need a Creator Portal account.
+2. Select **File → Get Many**. Pick a folder containing a test document, turn off **Return All**, and set **Limit** to **1**.
+3. Execute the step. Check that the output name matches the document. No items usually means there are no visible files directly in that folder. Try another folder or check read permissions.
+
+### New in 0.7.0
+
+Leave test workflows inactive and use a test folder. Before upgrading, check any **New File** workflows that relied on eForm submissions. Use **New eForm Record** for those submissions. Review account-wide **Metadata Changed** triggers for additional eForm field events.
+
+| Goal | How to set it up |
+| --- | --- |
+| Check a connection | Import [Check folder access](examples/check-folder.json) or choose **Connection → Check Folder**. Pick an account and folder, then execute. The read-only result includes the account, folder, one visible file name and UID, and a next step even when the folder is empty. |
+| File by customer and year | Use **Folder → Find or Create Path** under an existing parent. Enter `Acme/2027/Invoices`. Pass the returned `folderUid` to the destination node. Keep incoming binary data on the upload branch. |
+| Handle a repeated filename | In **File → Upload → Options → Duplicate Policy**, choose **Upload**, **Skip** or **Add Version**. See [filing rules](#filing-rules). |
+| Continue after file approval | Choose **Folderit Trigger → File Approved**. In **File → Download**, map `entityUid` to File UID and `versionUid` to Options → Version UID. This downloads the version that received final approval. |
+| Edit a field without JSON | Choose **Metadata → Update**, a field and the matching **Value Input**. A boolean switch, date and time picker, plain text, integer, decimal, calendar date, time and multiple select options are available. |
+| Read new submissions | Choose **Folderit Trigger → New eForm Record**. Optionally select the template and direct parent folder. Connect **eForm → Get Record** and map `entityUid` to Record UID to retrieve the current fields. |
+
+### Filing rules
+
+The path action accepts up to 20 levels with 1–255 characters each. Use a relative path with no blank levels, backslashes, surrounding spaces or dot segments. Existing folders are reused. The result lists each level and its UID. If a later level fails, inspect the folders already created before retrying.
+
+**Upload** keeps the original behavior. **Skip** returns the existing file with `skipped: true` even if the bytes differ. **Add Version** keeps the existing file UID. Both upload a new file if there is no match. Matching uses the full file name, including extension, among visible direct children. Multiple or case-ambiguous matches stop processing. Lookup stops at 10,000 entries. Keep writers to the same destination serialized. Concurrent uploads can race between the check and the write. Use receipts for replay protection.
+
+For dates use `YYYY-MM-DD`, for times use `HH:mm:ss`, and for decimals use a point without grouping separators. For **Date and Time**, the node converts the input to UTC and writes whole seconds without a zone. For example, `2026-12-27T14:00:00+02:00` appears in Folderit as `2026-12-27T12:00:00`. Use a timestamp with an explicit offset or `Z` and no fractional seconds. Multiple select replaces the entire selection. Choose **Clear Value** to remove a value. JSON remains available for tables, other arrays and existing workflows.
+
+**File Approved** supports final file resolutions (`fileResolutionApproved`) and built-in approval tasks (`taskAccept`). For tasks, it checks that Folderit reports a completed, successful approval and verifies the latest response against task history. Only the latest successful task decision per file can be confirmed in a poll. A pending review, a rejection or an acknowledgment cannot trigger approval. Custom task methods are excluded. Grant read access to the file and its tasks. The trigger checks up to 1,000 tasks per file and stops on ambiguous reviewed versions. Use `versionUid` to download the exact reviewed version and `id` to prevent duplicate processing. A separate workflow may still be in progress.
+
+**New eForm Record** matches record creation in the [Folderit account audit log](https://api.folderit.com/#tag/Audit/operation/getAccountRecentAuditTrail), including records created by integrations. It excludes edits, restores and file uploads. Filters use the template and parent at lookup time. Changing a filter starts a new baseline. A deleted or inaccessible record can block a poll. Reconcile missed records before resetting. The trigger returns identifiers only. The optional Get Record action retrieves current metadata, which may contain personal data. Apply appropriate n8n execution retention.
 
 
 ## Operations
 
 - File: get details and metadata; list or search files; upload a binary file; add a file version; list version history; download current or exact-version bytes; download an available PDF preview. Exact-version downloads and previews are new in 0.5.0.
-- Connection: verify the selected account and return non-secret API/browser/account context (0.5.0).
-- Folder: create a child folder; get details; list or search folders.
+- Connection: verify the selected account, check folder access and read one file name and UID.
+- Folder: create a child folder, find or create a nested path, retrieve details and list or search folders.
+- eForm: retrieve a record and its current fields by entity UID.
 - Metadata: list field definitions; read record metadata; validate, update or clear one field.
 - Workflow: list available manual starts; queue a selected workflow; read all progress runs.
-- Folderit Trigger: new file, folder or version; record edits; metadata changes; workflow task events.
+- Folderit Trigger: new files, folders, versions and eForm records, final file approvals, record edits, metadata changes and workflow task events.
 - Account, folder, metadata-field, select-option and workflow pickers use exact IDs.
 - List operations support Return All or a result limit and pagination (at most 1,000 pages).
 - Downloads stream into n8n binary storage, preserving the file name and MIME type.
@@ -32,17 +62,17 @@ Delete operations and approval-response actions are not included. Workflow task 
 
 ## Credentials
 
-Folderit currently documents API access as a Tailor-plan feature. Obtain a client ID, client secret and account UID from your Folderit administrator. Create a **Folderit OAuth2 API** credential in n8n and enter the client ID and secret. n8n handles the OAuth2 client-credentials exchange at `https://auth.folderit.com/oauth2/token`. Choose the account in the node, or enter its UID using an expression.
+Use a Folderit account with API access, including an eligible trial or Tailor account. Obtain your client ID and secret from your administrator. For standard cloud, n8n exchanges these at `https://auth.folderit.com/oauth2/token`. Choose your account from the list or supply its exact UID using an expression.
 
 Credentials belong in n8n's credential store. Never put them in workflow JSON, this repository or npm. Published version 0.4.0 connects to the public `api.folderit.com` service. Version 0.5.0 adds the separate connection described below; existing OAuth2 credentials retain their cloud routing and account selection.
 
-## Deployment connections (unreleased review correction)
+## Deployment connections
 
-**Validation scope:** published 0.5.1 passed the 3 November native standard-demo/Apollo credential tests, selectors and exact-version downloaded-byte checks on isolated n8n 2.42.5. Public 0.5.1 bytes and provenance were independently verified on 4 November, but its strict source scan failed on the deployment credential name. Candidate-specific validation for the 0.6.0 rename is separate; do not infer native/provider or Cloud acceptance from that earlier proof.
+The published 0.6.0 connector passed local credential, selector and exact-version download checks on n8n 2.42.5. Its public archive matched the tested build. Check your installation before upgrading.
 
-This section describes the **unpublished 0.6.0 naming/migration candidate**, not the currently published 0.5.1 package. It uses n8n's built-in OAuth2 client-credentials flow for public single-tenant/custom-domain deployments. Existing standard-cloud OAuth2 credentials retain their original routing. Do not replace a production installation until the correction has been released and your runtime offers it.
+Folderit Connection uses n8n's built-in OAuth2 client-credentials flow for public single-tenant and custom-domain deployments. Existing standard-cloud OAuth2 credentials retain their original routing.
 
-1. Install the review candidate only in an isolated self-hosted test instance. First read [Migrate deployment connections from 0.5.0/0.5.1](MIGRATING-DEPLOYMENT-CREDENTIALS.md). The new machine type is `folderitConnectionOAuth2Api`; old deployment connections must be recreated and reselected. Standard-cloud `folderitOAuth2Api` connections do not need migration.
+1. Before upgrading, read [Migrate deployment connections from 0.5.0/0.5.1](MIGRATING-DEPLOYMENT-CREDENTIALS.md). The new machine type is `folderitConnectionOAuth2Api`; old deployment connections must be recreated and reselected. Standard-cloud `folderitOAuth2Api` connections do not need migration.
 2. Open a **Folderit** node, choose **Connection Type → Folderit Connection (Cloud or Custom Deployment)**, then create or select its **Folderit Connection OAuth2 API** credential. Some editor versions put Connection Type under **Credential → Setup credential** instead.
 3. Enter **API or Documentation URL**, the matching **Client ID** and **Client Secret**, and the deployment's **Browser or Sign-in URL**. The cloud API default is prefilled. Examples below are address configurations, not credentials.
 4. Enter the credential's **Account UID** to restrict it to one exact account. Leave it blank only when the client can access exactly one account, or explicitly select an account in each node. A blank node Account UID never chooses the first of several accounts.
@@ -79,11 +109,11 @@ For **Folderit Tailor-plan users**, the [current customer workflow guide](CUSTOM
 - New-document notifications and Due-date reminders in Microsoft Teams.
 - Shared failure emails and one-time receipt-table setup.
 
-The unpublished 0.6.0 candidate has [updated individual deployment-aware variants](examples/deployments/CUSTOMER-WORKFLOWS.md) under `examples/deployments/`. The separate `Folderit-n8n-deployment-workflows-0.5.0.zip` remains a historical 0.5.0 export and requires the migration described above. They include Connection/Get and action scope guards. The existing public download bundle and legacy exports are preserved for 0.4.0 users.
+Version 0.6.0 has [updated individual deployment-aware variants](examples/deployments/CUSTOMER-WORKFLOWS.md) under `examples/deployments/`. The separate `Folderit-n8n-deployment-workflows-0.5.0.zip` remains a historical 0.5.0 export and requires the migration described above. They include Connection/Get and action scope guards. The existing public download bundle and legacy exports are preserved for 0.4.0 users.
 
-The [single-import starter pack](Folderit-n8n-library-starter-pack.zip) provides three standard-cloud workflows with embedded manual receipt-table setup, workflow images and recovery notes. [Setup and validation status](templates/README.md). Fresh import and table creation/reuse passed. Real IMAP intake, exact downloaded-byte verification and duplicate replay also passed in n8n Cloud; the current starter pack includes the native IMAP Message-ID correction. Real Teams arrival notices, Due-date reminders, replay suppression, a changed-date overlap and controlled send-failure blocking also passed in n8n Cloud, with independent reads of the actual messages. Optional external SMTP remains unverified. As verified on 2 November 2026, the [IMAP archive is published in n8n's template library](https://n8n.io/workflows/21947-archive-imap-email-attachments-to-folderit-with-verified-data-table-receipts/), the Teams arrival template (22274) is submitted for human review, and the Due-date template awaits the next submission slot. All three can be imported directly from the starter pack.
+The [single-import starter pack](Folderit-n8n-library-starter-pack.zip) provides three standard-cloud workflows with embedded manual receipt-table setup, workflow images and recovery notes. [Setup and validation status](templates/README.md). Fresh import and table creation/reuse passed. Real IMAP intake, exact downloaded-byte verification and duplicate replay also passed in n8n Cloud; the current starter pack includes the native IMAP Message-ID correction. Real Teams arrival notices, Due-date reminders, replay suppression, a changed-date overlap and controlled send-failure blocking also passed in n8n Cloud, with independent reads of the actual messages. Optional external SMTP remains unverified. The n8n library offers [IMAP attachment archiving](https://n8n.io/workflows/21947-archive-imap-email-attachments-to-folderit-with-verified-data-table-receipts/) and [Teams due-date reminders](https://n8n.io/workflows/22396-send-folderit-document-due-date-reminders-to-microsoft-teams-with-receipt-tracking/). The Teams arrival example remains available by direct import. The ZIP contains the original setup notes from November.
 
-For procurement teams, the [supplier-certificate intake example](examples/SUPPLIER-CERTIFICATE-INTAKE.md) adds permitted-format and recorded-expiry checks, actionable Teams notices, and the same receipt recovery controls. Its separate Cloud acceptance on 3 November 2026 verified actual messages, scheduled polling, repeated/overlapping events and controlled failure quarantine. This is a revision of template 22274; library review is separate. The three-workflow starter pack is preserved.
+For procurement teams, the [supplier-certificate intake example](examples/SUPPLIER-CERTIFICATE-INTAKE.md) adds permitted-format and recorded-expiry checks, actionable Teams notices, and the same receipt recovery controls. Its separate Cloud acceptance on 3 November 2026 verified actual messages, scheduled polling, repeated/overlapping events and controlled failure quarantine. This example is available by direct import. The revision of template 22274 was declined for the library. The three-workflow starter pack is preserved.
 
 
 These use n8n Data Tables and require your own Folderit connection plus the mailbox or Teams connection for the chosen task. SMTP is needed only for optional email failure alerts. Read the setup and recovery instructions before activation. An uncertain external result holds processing for inspection; there are no automatic upload/message retries. Template publication does not verify your account's permissions or destination.
@@ -131,6 +161,8 @@ Updates replace the selected field's values only. An unchanged value causes no w
 ## Polling triggers
 
 Choose the account, event and optional exact record UID in **Folderit Trigger**, then set its polling interval. Publish/activate the workflow in your n8n instance to start scheduled polling. Initial activation establishes a baseline; it does not import old history. Changing the account, credential ID, event or record filter starts a fresh baseline. Manual testing previews up to ten recent matching events without consuming the scheduled checkpoint.
+
+**Metadata Changed** also recognizes eForm field events (`entityMetaNew`, `entityMetaValue` and `entityMetaDelete`) starting in 0.7.0. An existing account-wide trigger can receive more events after upgrading. Check the record filter before enabling any downstream writes.
 
 Each output has a stable audit `id`, `auditUid`, sequence `auditId`, `event` and `entityUid`. Version events additionally carry the exact historical `versionUid` and version details. Task events include `taskUid`; metadata events include `metaUid`. Arbitrary audit payloads are not exposed. Use Get or Metadata / Get afterward when current record values are needed.
 
@@ -197,7 +229,7 @@ Local owner setup is complete. Browser testing verified the existing OAuth crede
 
 GitHub repository: https://github.com/folderit-dms/n8n-nodes-folderit
 
-Public npm package: [n8n-nodes-folderit 0.5.0](https://www.npmjs.com/package/n8n-nodes-folderit/v/0.5.0). Self-hosted users can install `n8n-nodes-folderit` through **Settings → Community Nodes**, subject to their instance settings.
+The [0.6.0 release build](https://github.com/folderit-dms/n8n-nodes-folderit/actions/runs/42251321416) matches the [published package](https://www.npmjs.com/package/n8n-nodes-folderit/v/0.6.0). [View provenance](https://search.sigstore.dev/?logIndex=3721237994). The readme inside that archive predates publication.
 
 Version 0.3.0 was built and staged by the included GitHub Actions workflow using npm trusted publishing and provenance, then approved by the maintainer with 2FA. [Release build](https://github.com/folderit-dms/n8n-nodes-folderit/actions/runs/38058519315) · [Provenance](https://search.sigstore.dev/?logIndex=3187253309).
 
@@ -205,7 +237,7 @@ Version 0.3.1 did not expose Folderit as an AI tool. Version 0.4.0 adds native A
 
 n8n confirmed successful verification and publication on n8n Cloud on **27 October 2026**, after automated and manual review. Customers install it by searching **Folderit** in the canvas node panel. [Customer setup guide](https://www.folderit.com/knowledge-base/connect-folderit-to-n8n/). The npm README included with 0.4.0 predates approval, and the immutable 0.5.0 archive contains the pre-publication README. This repository records the current publication status.
 
-Version 0.5.0 was published on **28 October 2026**. [0.5.0 release build](https://github.com/folderit-dms/n8n-nodes-folderit/actions/runs/40656380108) · [0.5.0 provenance](https://search.sigstore.dev/?logIndex=3535417578). The verified Cloud listing still offers 0.4.0 while n8n checks and propagates the update.
+Version 0.5.0 was published on **28 October 2026**. [0.5.0 release build](https://github.com/folderit-dms/n8n-nodes-folderit/actions/runs/40656380108) · [0.5.0 provenance](https://search.sigstore.dev/?logIndex=3535417578).
 
 ## References
 

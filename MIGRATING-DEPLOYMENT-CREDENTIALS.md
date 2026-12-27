@@ -1,6 +1,6 @@
 # Upgrade a deployment connection from 0.5.0 or 0.5.1
 
-This guide applies to the **unpublished 0.6.0 candidate**. Do not treat the candidate as an available or n8n-verified release.
+This guide applies to deployment credentials when upgrading to the published **0.6.0** package or later. Check your installed version first.
 
 The deployment credential must use an OAuth2 name to meet n8n's verification rules. The new type is **Folderit Connection OAuth2 API** (`folderitConnectionOAuth2Api`). Connections created with the older deployment type (`folderitApi`) need to be recreated and reselected in n8n. This also applies to standard Folderit accounts that used that deployment type.
 
@@ -17,7 +17,7 @@ The connector does not copy secrets, modify saved credential records, choose a r
 
 ## Recreate and select the n8n connection
 
-After an approved 0.6.0 release is available in your installation:
+Once your instance has 0.6.0 or later, follow these steps.
 
 1. Open an affected Folderit action. In **Connection Type** or the credential setup selector, choose **Folderit Connection (Cloud or Custom Deployment)**. The older choice is labelled **Deployment Connection From 0.5.0/0.5.1 (Migration Required)** and cannot execute.
 2. Create a **Folderit Connection OAuth2 API** credential. Enter the same API/documentation URL, browser/sign-in URL, existing Client ID and Client Secret, and storage origins. During migration, enter the original exact **Account UID** explicitly, even if the client currently sees only one account. Store the secret only in n8n's credential dialog.
@@ -39,4 +39,4 @@ Leave affected workflows inactive and retain their old exports and credentials. 
 
 ## Validation scope
 
-Published 0.5.1 passed local standard-demo/Apollo read-only acceptance and exact downloaded-byte checks. Its public archive and provenance were independently verified, but n8n's strict public scanner rejected the old deployment credential name. The 0.6.0 candidate corrects that naming and includes migration-boundary tests. Candidate-specific native/provider acceptance and public n8n verification must be recorded separately; this guide does not claim those checks completed.
+Version 0.6.0 corrects the deployment credential name from 0.5.1. The replacement connection passed local native testing with an isolated demo account. Verify your own connection and deployment before activating workflows.
