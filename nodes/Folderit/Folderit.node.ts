@@ -20,6 +20,8 @@ import {
 	validateStorageUrl,
 } from './api';
 export { validateUid } from './api';
+import { getFormRecord } from './forms';
+import { checkFolder, duplicateTarget, ensurePath } from './filing';
 import { loadOptions } from './discovery';
 import { documentProperties, metadataOperation } from './properties';
 import { searchRecords } from './search';
@@ -45,6 +47,12 @@ const properties: INodeProperties[] = [
 		displayOptions: { show: { resource: ['connection'] } },
 		options: [
 			{
+				name: 'Check Folder',
+				value: 'checkFolder',
+				action: 'Check folder access',
+				description: 'Verify the account and show one file name and UID without making changes',
+			},
+			{
 				name: 'Get',
 				value: 'get',
 				action: 'Get connection context',
@@ -60,6 +68,7 @@ const properties: INodeProperties[] = [
 		noDataExpression: true,
 		options: [
 			{ name: 'Connection', value: 'connection' },
+			{ name: 'eForm', value: 'form' },
 			{ name: 'File', value: 'file' },
 			{ name: 'Folder', value: 'folder' },
 			{ name: 'Metadata', value: 'metadata' },
@@ -138,6 +147,13 @@ const properties: INodeProperties[] = [
 				action: 'Create a folder',
 				description: 'Create a child folder',
 			},
+			{
+				name: 'Find or Create Path',
+				value: 'ensurePath',
+				action: 'Find or create a folder path',
+				description:
+					'Reuse matching child folders and create missing levels under the selected folder',
+			},
 			{ name: 'Get', value: 'get', action: 'Get a folder', description: 'Get folder details' },
 			{
 				name: 'Get Many',
@@ -153,6 +169,31 @@ const properties: INodeProperties[] = [
 			},
 		],
 		default: 'getAll',
+	},
+	{
+		displayName: 'Operation',
+		name: 'operation',
+		type: 'options',
+		noDataExpression: true,
+		displayOptions: { show: { resource: ['form'] } },
+		options: [
+			{
+				name: 'Get Record',
+				value: 'getRecord',
+				action: 'Get a form record',
+				description: 'Read the current submitted fields using the record entity UID',
+			},
+		],
+		default: 'getRecord',
+	},
+	{
+		displayName: 'Record UID',
+		name: 'recordUid',
+		type: 'string',
+		required: true,
+		default: '',
+		displayOptions: { show: { resource: ['form'], operation: ['getRecord'] } },
+		description: 'Use entityUid from the New eForm Record trigger',
 	},
 	metadataOperation,
 	workflowOperation,
@@ -173,10 +214,32 @@ const properties: INodeProperties[] = [
 		default: '',
 		required: true,
 		displayOptions: {
-			show: { resource: ['file', 'folder'], operation: ['getAll', 'upload', 'create'] },
+			show: {
+				resource: ['connection', 'file', 'folder'],
+				operation: ['checkFolder', 'getAll', 'upload', 'create', 'ensurePath'],
+			},
 		},
 		description:
 			'Parent or destination folder. Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>.',
+	},
+	{
+		displayName:
+			'Choose a folder with a test document. Execute this step to see the account, folder and first visible file. This check only reads names and identifiers.',
+		name: 'checkNotice',
+		type: 'notice',
+		default: '',
+		displayOptions: { show: { resource: ['connection'], operation: ['checkFolder'] } },
+	},
+	{
+		displayName: 'Folder Path',
+		name: 'folderPath',
+		type: 'string',
+		required: true,
+		default: '',
+		placeholder: 'Acme/2026/Invoices',
+		description:
+			'Relative to the selected parent. Separate up to 20 levels with /. Existing exact names are reused.',
+		displayOptions: { show: { resource: ['folder'], operation: ['ensurePath'] } },
 	},
 	{
 		displayName: 'File UID',
@@ -278,6 +341,32 @@ const properties: INodeProperties[] = [
 		default: {},
 		displayOptions: { hide: { resource: ['connection'] } },
 		options: [
+			{
+				displayName: 'Duplicate Policy',
+				name: 'duplicatePolicy',
+				type: 'options',
+				default: 'upload',
+				displayOptions: { show: { '/resource': ['file'], '/operation': ['upload'] } },
+				options: [
+					{
+						name: 'Add Version',
+						value: 'version',
+						description: 'Add a version to one matching file, or upload if absent',
+					},
+					{
+						name: 'Skip',
+						value: 'skip',
+						description: 'Return the matching file without uploading, even if its contents differ',
+					},
+					{
+						name: 'Upload',
+						value: 'upload',
+						description: 'Upload directly without checking names',
+					},
+				],
+				description:
+					'Match the exact file name in this folder. Serialize concurrent writes to the same destination.',
+			},
 			{
 				displayName: 'Expected Connection Scope',
 				name: 'expectedConnectionScope',
@@ -383,7 +472,17 @@ export class Folderit implements INodeType {
 					);
 				let results: IDataObject[];
 				if (resource === 'connection') {
-					results = [await connectionInfo(this, account)];
+					results = [
+						operation === 'checkFolder'
+							? await checkFolder(this, account, validateUid(get('folderUid')))
+							: await connectionInfo(this, account),
+					];
+				} else if (resource === 'folder' && operation === 'ensurePath') {
+					results = [
+						await ensurePath(this, account, validateUid(get('folderUid')), get('folderPath')),
+					];
+				} else if (resource === 'form' && operation === 'getRecord') {
+					results = [await getFormRecord(this, account, validateUid(get('recordUid')), true)];
 				} else if (resource === 'metadata') {
 					results = await executeMetadata(this, account, operation, i);
 				} else if (resource === 'workflow') {
@@ -554,7 +653,7 @@ export class Folderit implements INodeType {
 						}),
 					];
 				} else if (resource === 'file' && ['upload', 'addVersion'].includes(operation)) {
-					const target =
+					let target =
 						operation === 'addVersion'
 							? { fileUid: validateUid(get('fileUid')) }
 							: { folderUid: validateUid(get('folderUid')) };
@@ -570,6 +669,34 @@ export class Folderit implements INodeType {
 					// Bound memory usage for this first release; large-file streaming is a separate feature.
 					if (buffer.length === 0 || buffer.length > 100 * 1024 * 1024)
 						throw new UserError('Upload a non-empty file no larger than 100 MiB.');
+					let priorVersion: string | undefined;
+					if (target.folderUid) {
+						const policy =
+							options.duplicatePolicy === undefined ? 'upload' : options.duplicatePolicy;
+						const match = await duplicateTarget(
+							this,
+							account,
+							target.folderUid,
+							binary.fileName,
+							policy,
+						);
+						if (match && policy === 'skip') {
+							output.push({
+								json: {
+									...match,
+									folderUid: target.folderUid,
+									name: binary.fileName,
+									skipped: true,
+								},
+								pairedItem: { item: i },
+							});
+							continue;
+						}
+						if (match) {
+							target = { fileUid: match.uid };
+							priorVersion = match.versionUid;
+						}
+					}
 					const fileName = binary.fileName || 'document';
 					const fileSize = buffer.length;
 					const session = await request(
@@ -648,6 +775,13 @@ export class Folderit implements INodeType {
 								headers,
 							),
 						];
+						if (
+							priorVersion &&
+							(results[0]?.uid !== target.fileUid ||
+								!results[0].versionUid ||
+								results[0].versionUid === priorVersion)
+						)
+							throw new UserError('Could not confirm the new version.');
 					} catch {
 						throw new NodeOperationError(
 							this.getNode(),
