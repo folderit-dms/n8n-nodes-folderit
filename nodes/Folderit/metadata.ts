@@ -126,13 +126,17 @@ function scalar(def: Definition, value: unknown): Value {
 		case 'datetime':
 			if (
 				typeof value !== 'string' ||
-				!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(value) ||
+				!/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.0+)?(?:Z|[+-]\d{2}:\d{2})$/.test(
+					value,
+				) ||
 				!calendar(value.slice(0, 10)) ||
 				!Number.isFinite(Date.parse(value))
 			)
 				throw new UserError(
-					'Datetime metadata requires an ISO timestamp with an explicit timezone.',
+					'Datetime metadata requires a whole-second ISO timestamp with an explicit timezone.',
 				);
+			if (new Date(value).toISOString().length !== 24)
+				throw new UserError('Datetime metadata requires a four-digit UTC year.');
 			return new Date(value).toISOString();
 		case 'time':
 			if (typeof value !== 'string' || !/^(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d$/.test(value))
@@ -195,19 +199,41 @@ export function readbackValues(data: unknown, uid: string): unknown[] {
 		.filter((row) => row.metaUid === uid || (object(row.meta) && row.meta.uid === uid))
 		.map((row) => row.value);
 }
+// Folderit metadata stores calendar values without a zone, at second precision.
+// Preserve the node's UTC convention for ISO inputs and its returned value.
+function wireValue(value: Value, def: Definition): Value {
+	if (def.type !== 'datetime' || value === null) return value;
+	if (Array.isArray(value)) return value.map((v) => wireValue(v, def));
+	return String(value).slice(0, 19);
+}
+
+function comparable(value: Value, def: Definition): string {
+	if (def.type !== 'float' || typeof value !== 'string') return canonical(value);
+	// The API pads decimals to the field scale. Never coerce exact decimals to Number.
+	const [whole, fraction = ''] = value.split('.');
+	const digits = whole.replace(/^-/, '').replace(/^0+/, '') || '0';
+	const tail = fraction.replace(/0+$/, '');
+	const sign = value.startsWith('-') && (digits !== '0' || tail) ? '-' : '';
+	return sign + digits + (tail ? '.' + tail : '');
+}
+
 export function verifyReadback(expected: Value, values: unknown[], def: Definition): boolean {
 	if (expected === null) return !values.length || values.every((v) => v === null);
+	const fromApi = (v: unknown) =>
+		def.type === 'datetime' &&
+		typeof v === 'string' &&
+		/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(v)
+			? v + 'Z'
+			: v;
+	const key = (v: Value) => comparable(v, def);
 	try {
 		if (def.multiple) {
 			const flat = values.length === 1 && Array.isArray(values[0]) ? values[0] : values;
-			const actual = validateTypedValue(def, flat) as Value[];
-			return (
-				canonical((expected as Value[]).map(canonical).sort()) ===
-				canonical(actual.map(canonical).sort())
-			);
+			const actual = validateTypedValue(def, flat.map(fromApi)) as Value[];
+			return canonical((expected as Value[]).map(key).sort()) === canonical(actual.map(key).sort());
 		}
 		return (
-			values.length === 1 && canonical(expected) === canonical(validateTypedValue(def, values[0]))
+			values.length === 1 && key(expected) === key(validateTypedValue(def, fromApi(values[0])))
 		);
 	} catch {
 		return false;
@@ -262,7 +288,33 @@ export async function executeMetadata(
 				);
 			}
 		}
-	} else throw new UserError('Unsupported metadata value input.');
+	} else {
+		const inputs: Record<string, string[]> = {
+			text: ['string', 'text', 'email', 'url', 'entity', 'user'],
+			integer: ['integer'],
+			decimal: ['float'],
+			boolean: ['boolean'],
+			date: ['date'],
+			dateTime: ['datetime'],
+			time: ['time'],
+			multiSelect: ['select'],
+		};
+		if (
+			!Object.prototype.hasOwnProperty.call(inputs, mode) ||
+			!inputs[mode].includes(def.type) ||
+			!!def.multiple !== (mode === 'multiSelect')
+		)
+			throw new UserError(
+				`Choose a value input matching this ${def.type} field${def.multiple ? ' (multiple values)' : ''}. Use JSON Value for tables and other arrays.`,
+			);
+		raw = context.getNodeParameter(mode + 'Value', index);
+		if (
+			raw == null ||
+			(Array.isArray(raw) &&
+				(!raw.length || raw.includes(null) || new Set(raw).size !== raw.length))
+		)
+			throw new UserError('Enter distinct values or choose Clear Value to remove the field value.');
+	}
 	const value = validateTypedValue(def, raw);
 	const lock = String(context.getNodeParameter('fileLockId', index, '')).trim();
 	if (lock.length > 2048 || /[\r\n]/.test(lock)) throw new UserError('File Lock ID is invalid.');
@@ -274,7 +326,7 @@ export async function executeMetadata(
 			account,
 			'PUT',
 			path,
-			{ fields: [{ metaUid: uid, value }] },
+			{ fields: [{ metaUid: uid, value: wireValue(value, def) }] },
 			undefined,
 			lock ? { 'X-Folderit-Lock': lock } : undefined,
 		);

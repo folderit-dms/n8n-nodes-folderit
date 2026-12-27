@@ -269,9 +269,16 @@ export async function api(
 		return withLinks(response, d);
 	} catch (error) {
 		if (error instanceof UserError) throw new NodeOperationError(context.getNode(), error.message);
+		const failure = error as {
+			statusCode?: unknown;
+			response?: { status?: unknown };
+			httpCode?: unknown;
+		} | null;
+		const code = failure?.statusCode ?? failure?.response?.status ?? failure?.httpCode;
 		const status =
-			(error as { statusCode?: number; response?: { status?: number } }).statusCode ??
-			(error as { response?: { status?: number } }).response?.status;
+			(typeof code === 'number' || typeof code === 'string') && /^[45]\d{2}$/.test(String(code))
+				? code
+				: undefined;
 		throw new NodeApiError(context.getNode(), {
 			message: `Folderit API request failed${status ? ` (HTTP ${status})` : ''}. Check account access and node inputs.`,
 		});

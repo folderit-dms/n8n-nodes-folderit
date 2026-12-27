@@ -17,7 +17,7 @@ These workflows are for **Folderit Tailor-plan users**, who can use the Folderit
 
 The verified Folderit connector is available on n8n Cloud. These newer workflows require **Data Table node v1.1** and its table-management operations; native processing was tested on **n8n 2.42.5**. On **27 October 2026**, a fresh **n8n Cloud 2.45.4** instance installed verified Folderit 0.4.0 and passed a real folder/upload/read/download round trip with an independently verified 75-byte UTF-8 file. Receipt-table setup was also tested there. Your real Microsoft/mail connections still need acceptance tests.
 
-For published 0.5.0 deployment-aware connections, use the [separate deployment workflow guide](examples/deployments/CUSTOMER-WORKFLOWS.md). The six exports linked here retain compatibility with published connector 0.4.0. The existing customer ZIP remains unchanged.
+For 0.6.0 deployment connections, use the [separate deployment workflow guide](examples/deployments/CUSTOMER-WORKFLOWS.md). The six exports linked here retain compatibility with published connector 0.4.0. The existing customer ZIP remains unchanged.
 
 ## Start from your own computer
 
@@ -104,7 +104,7 @@ The [single-import starter pack](Folderit-n8n-library-starter-pack.zip) includes
 
 The current regression suite passes 92 tests. Optional external SMTP and Outlook intake remain unverified. The checks above do not prove every account, permission or runtime. Test your own connections and recovery process before activation.
 
-As verified on 2 November 2026, the [single-import IMAP archive is published in n8n's template library](https://n8n.io/workflows/21947-archive-imap-email-attachments-to-folderit-with-verified-data-table-receipts/). The Teams arrival template (22274) is submitted for human review; the Due-date template awaits the next submission slot. All three are available in the starter pack. This template status does not change the separate connector 0.5.0 update review or the validation scope of the additional examples.
+The n8n library offers [IMAP attachment archiving](https://n8n.io/workflows/21947-archive-imap-email-attachments-to-folderit-with-verified-data-table-receipts/) and [Teams due-date reminders](https://n8n.io/workflows/22396-send-folderit-document-due-date-reminders-to-microsoft-teams-with-receipt-tracking/). The Teams arrival example remains available by direct import. The ZIP contains the original setup notes from November.
 
 ## Historical validation completed on 27 October 2026
 

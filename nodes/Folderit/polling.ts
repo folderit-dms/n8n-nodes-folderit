@@ -1,4 +1,6 @@
 import type { IDataObject, IPollFunctions, INodeExecutionData } from 'n8n-workflow';
+import { approvedTaskVersion } from './approvals';
+import { getFormRecord } from './forms';
 import { UserError } from 'n8n-workflow';
 import {
 	collection,
@@ -10,10 +12,16 @@ import {
 } from './api';
 export const eventGroups: Record<string, string[]> = {
 	newFile: ['fileNew'],
+	fileApproved: ['fileResolutionApproved', 'taskAccept'],
+	newFormRecord: ['fileNew'],
 	newFolder: ['folderNew'],
 	newVersion: ['fileVersionNew'],
 	recordChanged: ['fileName', 'folderName', 'fileMove', 'folderMove', 'fileEdit', 'folderEdit'],
 	metadataChanged: [
+		// Record creation can emit fileMetaNew while edits use the entity event family.
+		'entityMetaNew',
+		'entityMetaValue',
+		'entityMetaDelete',
 		'fileMetaNew',
 		'fileMetaValue',
 		'fileMetaDelete',
@@ -48,11 +56,14 @@ export function normalizeEvent(row: IDataObject): IDataObject {
 			: {};
 	const event = String(row.event);
 	const created = ['fileNew', 'folderNew'].includes(event);
-	const entityUid = event.startsWith('task')
-		? (data.targetEntityUid ?? row.entityUid)
-		: created
-			? (data.uid ?? row.entityUid)
-			: (data.fileUid ?? data.entityUid ?? row.entityUid);
+	const entityUid =
+		(row.type === 'record' && event === 'fileNew') || event === 'fileResolutionApproved'
+			? row.entityUid
+			: event.startsWith('task')
+				? (data.targetEntityUid ?? row.entityUid)
+				: created
+					? (data.uid ?? row.entityUid)
+					: (data.fileUid ?? data.entityUid ?? row.entityUid);
 	if (typeof entityUid !== 'string')
 		throw new UserError('Folderit audit event is missing its record UID.');
 	return {
@@ -74,6 +85,11 @@ export async function pollEvents(context: IPollFunctions): Promise<INodeExecutio
 	const event = String(context.getNodeParameter('event'));
 	const filter = String(context.getNodeParameter('recordUid', '')).trim();
 	if (filter) validateUid(filter);
+	const form = event === 'newFormRecord';
+	const formType = form ? String(context.getNodeParameter('formTypeUid', '')).trim() : '';
+	const formFolder = form ? String(context.getNodeParameter('formFolderUid', '')).trim() : '';
+	if (formType) validateUid(formType);
+	if (formFolder) validateUid(formFolder);
 	const allowed = eventGroups[event];
 	if (!allowed) throw new UserError('Choose a supported Folderit event.');
 	const manual = context.getMode() === 'manual';
@@ -82,6 +98,7 @@ export async function pollEvents(context: IPollFunctions): Promise<INodeExecutio
 		account,
 		event,
 		filter,
+		...(form ? [formType, formFolder] : []),
 		context.getNode().credentials?.[credentialType(context)]?.id ?? '',
 		...(credentialType(context) === 'folderitConnectionOAuth2Api'
 			? [(await connectionDeployment(context)).apiOrigin]
@@ -107,6 +124,7 @@ export async function pollEvents(context: IPollFunctions): Promise<INodeExecutio
 	let newest = previous;
 	const seen = new Set<string>();
 	const pending: IDataObject[] = [];
+	const checkedApprovals = new Set<string>();
 	let finished = false;
 	let lastId: bigint | undefined;
 	for (let page = 1; page <= 10; page++) {
@@ -139,10 +157,67 @@ export async function pollEvents(context: IPollFunctions): Promise<INodeExecutio
 				finished = true;
 				break;
 			}
-			if (allowed.includes(String(row.event))) {
-				const normalized = normalizeEvent(row);
-				if (!filter || normalized.entityUid === filter) pending.push(normalized);
+			if (!allowed.includes(String(row.event)) || (!manual && !seeded)) continue;
+			// The account log uses fileNew for files AND form records.
+			if (row.event === 'fileNew' && (row.type === 'record') !== form) continue;
+			const taskApproval = event === 'fileApproved' && row.event === 'taskAccept';
+			if (taskApproval) {
+				const data = row.data as IDataObject | undefined;
+				if (
+					!['file', 'asic'].includes(String(row.type)) ||
+					data?.baseMethod !== 10 ||
+					data.customMethodUid != null
+				)
+					continue;
 			}
+			const normalized = normalizeEvent(row);
+			if (filter && normalized.entityUid !== filter) continue;
+			if ((form || event === 'fileApproved') && row.accountUid !== account)
+				throw new UserError('The audit event did not verify the expected account.');
+			if (taskApproval) {
+				// Audit rows are newest first. Older responses cannot establish current success.
+				const file = normalized.entityUid as string;
+				if (checkedApprovals.has(file)) continue;
+				checkedApprovals.add(file);
+				const version = await approvedTaskVersion(
+					context,
+					account,
+					row,
+					normalized,
+					started + budget - 5000,
+					String(newest),
+				);
+				if (!version) continue;
+				normalized.versionUid = version;
+			} else if (event === 'fileApproved') {
+				const data = row.data as IDataObject | undefined;
+				if (
+					!['file', 'asic'].includes(String(row.type)) ||
+					!data?.versionUid ||
+					!data.resolutionUid
+				)
+					throw new UserError(
+						'The final approval is missing its file, version or resolution identity. Checkpoint was not advanced.',
+					);
+				validateUid(normalized.entityUid as string);
+				normalized.versionUid = validateUid(data.versionUid as string);
+				normalized.resolutionUid = validateUid(data.resolutionUid as string);
+			}
+			if (form) {
+				if (Date.now() - started >= Math.max(0, budget - 5000))
+					throw new UserError(
+						'Form record lookup time limit reached. Checkpoint was not advanced.',
+					);
+				const record = await getFormRecord(context, account, normalized.entityUid as string, false);
+				if (
+					(formType && record.dataTypeUid !== formType) ||
+					(formFolder && record.folderUid !== formFolder)
+				)
+					continue;
+				Object.assign(normalized, record);
+			}
+			pending.push(normalized);
+			if (manual && pending.length === 10) break;
 		}
 		if ((!manual && !seeded) || finished || rows.length < 100 || (manual && pending.length >= 10)) {
 			finished = true;

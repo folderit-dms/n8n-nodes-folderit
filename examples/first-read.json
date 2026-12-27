@@ -1,0 +1,68 @@
+{
+  "name": "Folderit — Read one file",
+  "active": false,
+  "nodes": [
+    {
+      "id": "0caf7e5e-ffe1-4a04-b7f4-645abbc08b97",
+      "name": "Run a read-only check",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        40,
+        260
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "8cfacccd-b349-4cdf-8d3e-09960e851d57",
+      "name": "Read one file",
+      "type": "n8n-nodes-folderit.folderit",
+      "typeVersion": 1,
+      "position": [
+        340,
+        260
+      ],
+      "parameters": {
+        "resource": "file",
+        "operation": "getAll",
+        "authentication": "folderitOAuth2Api",
+        "accountUid": "",
+        "folderUid": "",
+        "returnAll": false,
+        "limit": 1
+      }
+    },
+    {
+      "id": "708d2b0e-0593-45cb-bced-aa796b2689fd",
+      "name": "Quick start",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -40
+      ],
+      "parameters": {
+        "content": "## Your first Folderit workflow\n1. Open **Read one file** and choose your Folderit credential.\n2. Select your account and a folder containing a test file.\n3. Execute the workflow. Look for **name** and **uid** in the output.\n\nIf no items appear, try another folder or check your read access. This reads file details without downloading or changing the document. n8n may retain execution data.",
+        "width": 620,
+        "height": 244,
+        "color": 3
+      }
+    }
+  ],
+  "connections": {
+    "Run a read-only check": {
+      "main": [
+        [
+          {
+            "node": "Read one file",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

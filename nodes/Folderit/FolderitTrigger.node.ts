@@ -1,6 +1,7 @@
 import type { INodeType, INodeTypeDescription, IPollFunctions } from 'n8n-workflow';
 import { NodeConnectionTypes } from 'n8n-workflow';
 import { loadOptions } from './discovery';
+import { getFormTypes } from './forms';
 import { pollEvents } from './polling';
 import { connectionProperty, connectionMigrationNotice } from './api';
 export class FolderitTrigger implements INodeType {
@@ -11,7 +12,7 @@ export class FolderitTrigger implements INodeType {
 		group: ['trigger'],
 		version: 1,
 		subtitle: '={{$parameter["event"]}}',
-		description: 'Start workflows when Folderit documents or tasks change',
+		description: 'Start workflows on document, approval, eForm and task events',
 		defaults: { name: 'Folderit Trigger' },
 		polling: true,
 		inputs: [],
@@ -47,7 +48,17 @@ export class FolderitTrigger implements INodeType {
 				default: 'newFile',
 				required: true,
 				options: [
+					{
+						name: 'File Approved',
+						value: 'fileApproved',
+						description: 'A final file approval linked to a specific version',
+					},
 					{ name: 'Metadata Changed', value: 'metadataChanged' },
+					{
+						name: 'New eForm Record',
+						value: 'newFormRecord',
+						description: 'A new eForm record was created',
+					},
 					{ name: 'New File', value: 'newFile' },
 					{ name: 'New File Version', value: 'newVersion' },
 					{ name: 'New Folder', value: 'newFolder' },
@@ -56,12 +67,40 @@ export class FolderitTrigger implements INodeType {
 				],
 			},
 			{
+				displayName: 'Form Template Name or ID',
+				name: 'formTypeUid',
+				type: 'options',
+				default: '',
+				displayOptions: { show: { event: ['newFormRecord'] } },
+				typeOptions: { loadOptionsMethod: 'getFormTypes', loadOptionsDependsOn: ['accountUid'] },
+				description:
+					'Leave blank for all templates. Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>.',
+			},
+			{
+				displayName: 'Parent Folder Name or ID',
+				name: 'formFolderUid',
+				type: 'options',
+				default: '',
+				displayOptions: { show: { event: ['newFormRecord'] } },
+				typeOptions: { loadOptionsMethod: 'getFolders', loadOptionsDependsOn: ['accountUid'] },
+				description:
+					'Match the current direct parent. Leave blank for all folders. Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>.',
+			},
+			{
+				displayName:
+					'Use versionUid from this event in File → Download → Options to fetch the approved version. A separate workflow may still be in progress.',
+				name: 'approvalNotice',
+				type: 'notice',
+				default: '',
+				displayOptions: { show: { event: ['fileApproved'] } },
+			},
+			{
 				displayName: 'Record UID',
 				name: 'recordUid',
 				type: 'string',
 				default: '',
 				description:
-					'Optional exact file or folder UID. Leave blank to watch permitted account events.',
+					'Optional exact file, folder or eForm record UID. Leave blank to watch permitted account events.',
 			},
 			{
 				displayName:
@@ -73,7 +112,11 @@ export class FolderitTrigger implements INodeType {
 		],
 	};
 	methods = {
-		loadOptions: { getAccounts: loadOptions.getAccounts },
+		loadOptions: {
+			getAccounts: loadOptions.getAccounts,
+			getFolders: loadOptions.getFolders,
+			getFormTypes,
+		},
 	};
 	async poll(this: IPollFunctions) {
 		return pollEvents(this);

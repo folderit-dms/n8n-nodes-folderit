@@ -1,6 +1,17 @@
 # Changelog
 
-## 0.6.0 — unpublished candidate
+## 0.7.0
+
+- Check folder access with a read-only starter and clearer setup instructions.
+- Find or create nested folders and optionally skip or version a matching upload.
+- Listen for final file approvals and new eForm records, and read current record fields.
+- Exclude eForm creation events from New File. Choose New eForm Record for those submissions.
+- Add guided metadata controls alongside existing JSON, select and clear modes.
+- Verify built-in approval tasks against the overall result and exact reviewed version.
+- Include eForm field edits in Metadata Changed. Review account-wide triggers before upgrading.
+- Store date-time metadata as UTC seconds, compare decimal values without rounding and retain HTTP error codes.
+
+## 0.6.0 — 2026-12-16
 
 - Rename the deployment-only credential to Folderit Connection OAuth2 API (`folderitConnectionOAuth2Api`) to meet n8n's strict scanner naming rules. Existing `folderitApi` deployment connections from 0.5.0/0.5.1 require recreation and reselection; standard-cloud `folderitOAuth2Api` connections remain unchanged.
 - Stop retired deployment selections before credential access or API requests, with migration instructions. No automatic migration or deletion of saved connections.
@@ -8,7 +19,7 @@
 
 ## 0.5.1 — 2026-11-04
 
-Published with provenance and exact-byte verification. The official scanner subsequently rejected the preserved deployment credential name; 0.6.0 prepares the required rename and migration. Cloud approval remains separate.
+Published with provenance and exact-byte verification. The official scanner subsequently rejected the preserved deployment credential name; 0.6.0 provides the required rename and migration. Cloud approval remains separate.
 
 - Use n8n's built-in OAuth2 client-credentials transport and first-save credential test for deployment connections. Preserve the published credential identifier and existing standard-cloud credentials.
 - Derive the sibling token endpoint from a validated API URL; remove the custom token exchange, DNS pinning and deprecated credential-test adapter. Keep account-scope checks, anonymous signed-storage transfers and no write replay.
